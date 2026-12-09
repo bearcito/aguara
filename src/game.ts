@@ -7,7 +7,7 @@ import { t } from "./i18n";
 type Auto = "accept" | "account" | "shot";
 interface User { id: string; name: string; emoji: string }
 interface Goal { id: string; title: string; target: number; points: number; auto?: Auto; archived?: boolean }
-interface Todo { id: string; text: string; done: boolean; doneDay?: string; routine?: boolean }
+interface Todo { id: string; text: string; done: boolean; doneDay?: string; routine?: boolean; deleted?: boolean }
 interface UserData {
   goals: Goal[];
   todos: Todo[];
@@ -27,7 +27,8 @@ const XP_PER_LEVEL = 300;
 
 let game: Game = load();
 let board: "week" | "total" = "week";
-let deps: { toast: (msg: string, kind?: "" | "ok" | "err", ms?: number) => void; yum: () => void; open: () => void };
+type ToastAction = { label: string; run: () => unknown };
+let deps: { toast: (msg: string, kind?: "" | "ok" | "err", ms?: number, action?: ToastAction) => void; yum: () => void; open: () => void };
 
 function load(): Game {
   try {
@@ -213,7 +214,11 @@ async function doAuth(kind: "login" | "register") {
       throw new Error(t("acc.offline"));
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error ?? `error ${r.status}`);
+    if (!r.ok) {
+      // Primera vez: "Entrar" no sirve hasta crear la cuenta.
+      if (kind === "login" && r.status === 401) throw new Error(t("acc.loginFail"));
+      throw new Error(data.error ?? `error ${r.status}`);
+    }
     $<HTMLInputElement>("gm-acc-pass").value = "";
     msg.textContent = "";
     deps.toast(t("acc.welcome", { name: data.user.name }), "ok", 3000);
@@ -276,13 +281,13 @@ function xpOfDay(d: UserData, day: string): number {
     const n = prog[g.id] ?? 0;
     xp += Math.min(n, g.target) * XP_PER_UNIT + (n >= g.target ? g.points : 0);
   }
-  xp += d.todos.filter((x) => x.done && x.doneDay === day).length * XP_PER_TODO;
+  xp += d.todos.filter((x) => x.done && !x.deleted && x.doneDay === day).length * XP_PER_TODO;
   if (d.doneDays[day]) xp += XP_DAY_BONUS;
   return xp;
 }
 function allDays(d: UserData): string[] {
   const s = new Set<string>([...Object.keys(d.progress), ...Object.keys(d.doneDays)]);
-  for (const x of d.todos) if (x.doneDay) s.add(x.doneDay);
+  for (const x of d.todos) if (x.doneDay && !x.deleted) s.add(x.doneDay);
   return [...s];
 }
 function totalXp(d: UserData) {
@@ -402,10 +407,11 @@ export function render() {
         iconBtn(t("game.minus"), "−", () => bump(g.id, -1)),
         iconBtn(t("game.plus"), "+", () => bump(g.id, 1), "gm-icon plus"),
         iconBtn(t("game.delGoal"), "×", () => {
-          g.archived = true;
-          checkDay(data, day);
-          save();
-          render();
+          setGoalArchived(data, g, true);
+          deps.toast(t("game.goalRemoved", { goal: g.title }), "", 6000, {
+            label: t("game.undo"),
+            run: () => setGoalArchived(data, g, false),
+          });
         }, "gm-icon del"),
       );
       const bar = el("div", "gm-bar");
@@ -419,7 +425,7 @@ export function render() {
   if (!goals.length) list.append(el("p", "hint", t("game.noGoals")));
 
   // Pendientes: los sin hacer y los hechos hoy.
-  const todos = data.todos.filter((x) => !x.done || x.doneDay === day);
+  const todos = data.todos.filter((x) => !x.deleted && (!x.done || x.doneDay === day));
   const open = todos.filter((x) => !x.done).length;
   $("gm-todos-count").textContent = todos.length ? `${todos.length - open}/${todos.length}` : "";
   const tl = $("gm-todos");
@@ -439,15 +445,62 @@ export function render() {
       row.append(cb, el("span", "gm-todo-text", x.text));
       row.append(
         iconBtn(t("game.delTodo"), "×", () => {
-          data.todos = data.todos.filter((y) => y !== x);
-          save();
-          render();
+          setTodoDeleted(data, x, true);
+          deps.toast(t("game.todoRemoved"), "", 6000, { label: t("game.undo"), run: () => setTodoDeleted(data, x, false) });
         }, "gm-icon del"),
       );
       return row;
     }),
   );
   if (!todos.length) tl.append(el("p", "hint", t("game.noTodos")));
+  renderTrash(data);
+}
+
+function setGoalArchived(data: UserData, g: Goal, archived: boolean) {
+  g.archived = archived;
+  checkDay(data, dayKey());
+  save();
+  render();
+}
+function setTodoDeleted(data: UserData, x: Todo, deleted: boolean) {
+  x.deleted = deleted || undefined;
+  save();
+  render();
+}
+
+/** Metas quitadas y pendientes borrados: se pueden volver a agregar. */
+function renderTrash(data: UserData) {
+  const goals = data.goals.filter((g) => g.archived);
+  const missingDefaults = defaultGoals().filter((d) => !activeGoals(data).some((g) => g.title === d.title));
+  const gBox = $("gm-goals-trash");
+  gBox.hidden = !goals.length && !missingDefaults.length;
+  $("gm-goals-trash-n").textContent = goals.length ? `(${goals.length})` : "";
+  $("gm-goals-trash-list").replaceChildren(
+    ...goals.map((g) => {
+      const row = el("div", "gm-trash-row");
+      const b = el("button", "btn small-btn", t("game.readd"));
+      b.type = "button";
+      b.addEventListener("click", () => setGoalArchived(data, g, false));
+      row.append(el("span", "", `${g.title} · ${g.target}`), b);
+      return row;
+    }),
+  );
+  $<HTMLButtonElement>("gm-goals-defaults").hidden = !missingDefaults.length;
+
+  const todos = data.todos.filter((x) => x.deleted && !x.done);
+  const tBox = $("gm-todos-trash");
+  tBox.hidden = !todos.length;
+  $("gm-todos-trash-n").textContent = todos.length ? `(${todos.length})` : "";
+  $("gm-todos-trash-list").replaceChildren(
+    ...todos.map((x) => {
+      const row = el("div", "gm-trash-row");
+      const b = el("button", "btn small-btn", t("game.readd"));
+      b.type = "button";
+      b.addEventListener("click", () => setTodoDeleted(data, x, false));
+      row.append(el("span", "", x.text), b);
+      return row;
+    }),
+  );
 }
 
 function renderUsers() {
@@ -582,7 +635,9 @@ export function initGame(d: typeof deps) {
   $("gm-routine").addEventListener("click", () => {
     const who = cur();
     if (!who) return;
-    const have = new Set(who.data.todos.filter((x) => !x.done || x.doneDay === dayKey()).map((x) => x.text));
+    // Las borradas de la rutina vuelven en vez de duplicarse.
+    for (const x of who.data.todos) if (x.deleted && !x.done && routine().includes(x.text)) x.deleted = undefined;
+    const have = new Set(who.data.todos.filter((x) => !x.deleted && (!x.done || x.doneDay === dayKey())).map((x) => x.text));
     const add = routine().filter((r) => !have.has(r));
     for (const text of add) who.data.todos.push({ id: uid(), text, done: false, routine: true });
     deps.toast(add.length ? t("game.routineAdded", { n: add.length }) : t("game.routineHave"), "ok", 3000);
@@ -614,6 +669,27 @@ export function initGame(d: typeof deps) {
       renderBoard();
     });
   $("gm-pill").addEventListener("click", () => deps.open());
+  $("gm-goals-defaults").addEventListener("click", () => {
+    const who = cur();
+    if (!who) return;
+    for (const d of defaultGoals()) {
+      if (activeGoals(who.data).some((g) => g.title === d.title)) continue;
+      const old = who.data.goals.find((g) => g.archived && g.title === d.title);
+      if (old) old.archived = false;
+      else who.data.goals.push(d);
+    }
+    checkDay(who.data, dayKey());
+    save();
+    render();
+  });
+  $("gm-todos-trash-clear").addEventListener("click", () => {
+    const who = cur();
+    if (!who) return;
+    // Solo los sin hacer: los hechos siguen sumando a su día aunque no se vean.
+    who.data.todos = who.data.todos.filter((x) => !(x.deleted && !x.done));
+    save();
+    render();
+  });
   $("gm-acc-login").addEventListener("click", () => void doAuth("login"));
   $("gm-acc-register").addEventListener("click", () => void doAuth("register"));
   for (const id of ["gm-acc-name", "gm-acc-pass", "gm-acc-team"])

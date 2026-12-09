@@ -307,6 +307,11 @@ key BACK</textarea>
 
             <h3 class="gm-h"><span data-i18n="game.today">Metas de hoy</span> <span class="count-badge" id="gm-goals-count"></span></h3>
             <div id="gm-goals" class="gm-list"></div>
+            <details id="gm-goals-trash" class="gm-trash" hidden>
+              <summary><span data-i18n="game.goalsTrash">Metas quitadas</span> <span id="gm-goals-trash-n"></span></summary>
+              <div id="gm-goals-trash-list"></div>
+              <button id="gm-goals-defaults" class="btn ghost small-btn" type="button" data-i18n="game.defaults">Volver a poner las metas iniciales</button>
+            </details>
             <div class="row gm-add">
               <input type="text" id="gm-goal-title" data-i18n-placeholder="game.goalPh" placeholder="Nueva meta (ej. Crear 2 cuentas)" />
               <input type="number" id="gm-goal-target" min="1" max="999" value="1" data-i18n-title="game.targetHelp" />
@@ -316,6 +321,11 @@ key BACK</textarea>
             <h3 class="gm-h"><span data-i18n="game.todos">Pendientes</span> <span class="count-badge" id="gm-todos-count"></span>
               <button id="gm-routine" class="btn ghost small-btn" type="button" data-i18n="game.routine">Sugerir rutina</button></h3>
             <div id="gm-todos" class="gm-list"></div>
+            <details id="gm-todos-trash" class="gm-trash" hidden>
+              <summary><span data-i18n="game.todosTrash">Pendientes borrados</span> <span id="gm-todos-trash-n"></span></summary>
+              <div id="gm-todos-trash-list"></div>
+              <button id="gm-todos-trash-clear" class="btn ghost small-btn" type="button" data-i18n="game.clearTrash">Vaciar</button>
+            </details>
             <div class="row gm-add">
               <input type="text" id="gm-todo-text" data-i18n-placeholder="game.todoPh" placeholder="Algo para hacer hoy…" />
               <button id="gm-todo-add" class="btn" type="button" data-i18n="game.add">Agregar</button>

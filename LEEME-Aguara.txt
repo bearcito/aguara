@@ -1,4 +1,4 @@
-AGUARÁ 0.1.15 · versión de prueba
+AGUARÁ 0.1.16 · versión de prueba
 =================================
 
 Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectados por USB.
@@ -7,7 +7,7 @@ Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectad
 1. INSTALAR
 -----------
 En Windows
-1. Abrí "Aguará_0.1.15_x64-setup.exe".
+1. Abrí "Aguará_0.1.16_x64-setup.exe".
    Si aparece "Windows protegió su PC", tocá "Más información" y después
    "Ejecutar de todas formas". El aviso sale porque el instalador no está firmado.
 2. No pide permisos de administrador. Queda en el menú Inicio como "Aguará".
@@ -16,7 +16,7 @@ En Windows
    Si al principio no aparece ninguno, esperá y tocá "Buscar".
 
 En Mac (macOS 11 o posterior)
-1. Abrí "Aguará_0.1.15_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
+1. Abrí "Aguará_0.1.16_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
 2. La primera vez abrila con clic derecho > "Abrir" y confirmá. El aviso sale porque la app no
    está firmada por Apple. Si dice que "está dañada", abrí la Terminal y pegá:
        xattr -cr /Applications/Aguará.app
@@ -116,9 +116,12 @@ Capturas
 
 Objetivos (el trofeo del menú)
 - Cuenta del equipo: escribí tu nombre y una contraseña, poné el código de equipo (te lo pasa
-  Nahuel) y tocá "Crear cuenta". Las próximas veces, solo "Entrar". Desde cualquier PC.
+  Nahuel) y tocá "Crear cuenta" (la primera vez "Entrar" no anda: la cuenta todavía no
+  existe). Las próximas veces, solo "Entrar". Desde cualquier PC.
 - Metas de hoy: crear 1 cuenta nueva (se suma con +), aceptar 30 solicitudes y entrar a 5
   cuentas (estas dos se cuentan solas). Podés agregar o quitar metas.
+- Si borrás una meta o un pendiente, el aviso trae "Deshacer". Lo borrado queda en "Metas
+  quitadas" / "Pendientes borrados" (abajo de cada lista) con "Volver a agregar".
 - Pendientes: tu lista del día. "Sugerir rutina" agrega la rutina recomendada.
 - Puntos: cada avance +2 XP, meta cumplida sus puntos, pendiente hecho +10, y todas las metas
   del día +100 XP y una chocotorta 🍫. Cada 300 XP subís de nivel; la racha 🔥 cuenta los

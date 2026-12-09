@@ -2743,7 +2743,7 @@ setInterval(() => void poll(), 3000);
 })();
 
 initGame({
-  toast: (msg, kind = "", ms = 4000) => toast(msg, kind, ms),
+  toast: (msg, kind = "", ms = 4000, action) => toast(msg, kind, ms, action),
   yum: () => {
     const b = document.getElementById("chocotorta");
     if (!b) return;

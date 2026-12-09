@@ -1268,3 +1268,11 @@ body:has(.stage[data-bar="bottom"]) .toasts { bottom: 86px; }
 .gm-sync { font-size: 11px; color: var(--muted); }
 .gm-sync.ok { color: var(--ok-fg); }
 .gm-sync.off { color: var(--err-fg); }
+
+.gm-trash { font-size: 12px; color: var(--muted); }
+.gm-trash[hidden] { display: none; }
+.gm-trash summary { cursor: pointer; padding: 2px 0; }
+.gm-trash[open] { display: flex; flex-direction: column; gap: 6px; }
+.gm-trash-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px dashed var(--line-2); border-radius: 8px; color: var(--fg-2); }
+.gm-trash-row > span { flex: 1; min-width: 0; }
+.gm-trash > .small-btn { align-self: flex-start; }
