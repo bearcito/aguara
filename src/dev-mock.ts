@@ -34,6 +34,12 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
     device_details: details,
     panic_wipe: 12,
     foreign_adb: location.search.includes("foreign") ? [{ port: 5038, devices: 4 }] : [],
+    // ?missing: Windows ve 7 teléfonos y adb solo 4.
+    adb_health: location.search.includes("missing") ? { usb: 7, adb: 4 } : { usb: null, adb: devices.length },
+    reset_adb: 7,
+    set_gboard: null,
+    accept_friend_requests: 30,
+    switch_account: "switched",
     "plugin:app|version": "dev",
   };
   let cb = 0;

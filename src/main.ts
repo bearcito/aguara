@@ -5,6 +5,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { t, applyI18n, setLang, getLang, IS_MAC, LANGUAGES, LANGUAGE_NAMES } from "./i18n";
+import { initGame, gameEvent, render as renderGame } from "./game";
 
 interface DeviceInfo {
   serial: string;
@@ -49,6 +50,8 @@ interface Settings {
   quality: number;
   tileWidth: number;
   autoStart: boolean;
+  /** Poner Gboard como teclado cada vez que se conecta un teléfono. */
+  forceGboard: boolean;
   lang: string;
   /** Cómo se nombra a los teléfonos sin nombre propio. */
   naming: "number" | "model";
@@ -60,6 +63,7 @@ const DEFAULTS: Settings = {
   quality: 7,
   tileWidth: 220,
   autoStart: true,
+  forceGboard: true,
   lang: "es",
   naming: "number",
 };
@@ -817,6 +821,7 @@ async function acceptFriendRequests(serials: string[]) {
       : t("fb.failed", { name, e: String(r.reason) });
   });
   toast(lines.join("\n"), results.every((r) => r.status === "fulfilled") ? "ok" : "err");
+  gameEvent("accept", results.reduce((a, r) => a + (r.status === "fulfilled" ? r.value : 0), 0));
 }
 
 // ---------- Audio del teléfono en la PC ----------
@@ -1073,6 +1078,34 @@ function saveAccountName(serial: string, a: Account, name: string) {
     /* almacenamiento no disponible: queda en memoria */
   }
 }
+// Cuándo se entró por última vez a cada cuenta desde Aguará y cuántas veces: Android no lo
+// guarda, así que se lleva acá para mostrar cuáles son las cuentas menos usadas.
+type AccountUse = { n: number; last: number };
+function loadAccountUse(): Record<string, AccountUse> {
+  try {
+    return JSON.parse(localStorage.getItem("aguara.accountUse") ?? "{}");
+  } catch {
+    return {};
+  }
+}
+const accountUse = loadAccountUse();
+function markAccountUsed(serial: string, a: Account) {
+  const k = accountKey(serial, a);
+  const u = accountUse[k] ?? { n: 0, last: 0 };
+  accountUse[k] = { n: u.n + 1, last: Date.now() };
+  try {
+    localStorage.setItem("aguara.accountUse", JSON.stringify(accountUse));
+  } catch {
+    /* almacenamiento no disponible: queda en memoria */
+  }
+}
+function useLabel(u: AccountUse | undefined): string {
+  if (!u?.last) return t("acc.never");
+  const days = Math.floor((Date.now() - u.last) / 86_400_000);
+  const when = days <= 0 ? t("acc.today") : days === 1 ? t("acc.yesterday") : t("acc.daysAgo", { n: days });
+  return t("acc.used", { when, n: u.n });
+}
+
 function displayName(tile: Tile): string {
   return aliases[tile.serial] || defaultName(tile);
 }
@@ -1163,6 +1196,7 @@ async function takeShots(serials: string[]) {
     el?.classList.add("shot-flash");
     setTimeout(() => el?.classList.remove("shot-flash"), 400);
   });
+  gameEvent("shot", ok);
   if (ok) {
     toast(t("shot.saved", { n: ok, day }), "ok", 7000, {
       label: t("shot.open"),
@@ -1308,7 +1342,11 @@ function renderDetails(serial: string, d: DeviceDetails) {
     head.append(badge, el("span", "", label), el("span", "n", String(g.accounts.length)));
     box.appendChild(head);
     const canEnter = SOCIAL_APPS.some((x) => x.kinds.includes(g.accounts[0].kind) && installed.has(x.pkg));
-    for (const a of g.accounts) {
+    // Las menos usadas primero: nunca usadas, después la que hace más que no se usa.
+    const lastOf = (a: Account) => accountUse[accountKey(serial, a)]?.last ?? 0;
+    const countOf = (a: Account) => accountUse[accountKey(serial, a)]?.n ?? 0;
+    g.accounts.sort((x, y) => lastOf(x) - lastOf(y) || countOf(x) - countOf(y));
+    g.accounts.forEach((a, i) => {
       const row = el("div", "acc-name");
       // Clic en la cuenta = abrir la red social en esa cuenta.
       const shown = accountNames[accountKey(serial, a)];
@@ -1316,15 +1354,21 @@ function renderDetails(serial: string, d: DeviceDetails) {
       enter.title = `${t("dv.enterHelp", { app: label })}${shown ? ` · ${a.name}` : ""}`;
       enter.disabled = !canEnter;
       enter.addEventListener("click", () => void enterAccount(serial, a, label, enter));
+      const use = el("span", "acc-use", useLabel(accountUse[accountKey(serial, a)]));
+      use.hidden = !canEnter;
+      if (canEnter && i === 0 && g.accounts.length > 1) {
+        use.classList.add("least");
+        use.textContent = `${t("acc.least")} · ${use.textContent}`;
+      }
       const rename = el("button", "copy icon");
       rename.innerHTML = `<svg class="ic"><use href="#i-edit" /></svg>`;
       rename.title = t("dv.renameAcc");
       rename.addEventListener("click", () => editAccountName(serial, a, enter));
       const copy = el("button", "copy", t("dv.copy"));
       copy.addEventListener("click", () => void copyText(a.name));
-      row.append(enter, rename, copy);
+      row.append(enter, use, rename, copy);
       box.appendChild(row);
-    }
+    });
     accBox.appendChild(box);
   }
 
@@ -1358,6 +1402,8 @@ async function enterAccount(serial: string, a: Account, label: string, btn: HTML
   try {
     const name = accountNames[accountKey(serial, a)] ?? a.name;
     const r = await runTask(serial, () => invoke<string>("switch_account", { serial, kind: a.kind, name }));
+    markAccountUsed(serial, a);
+    gameEvent("account");
     feedback("dv-feedback", r === "switched" ? t("dv.entered", { app: label }) : t("dv.openedPick", { app: label }), "ok");
   } catch (e) {
     feedback("dv-feedback", t("dv.error", { e: String(e) }), "err");
@@ -1628,6 +1674,8 @@ async function stopAll() {
 }
 
 /** Sincroniza tiles con `adb devices`. Agrega nuevos, quita desconectados. */
+/** Teléfonos a los que ya se les puso Gboard desde que se conectaron. */
+const gboardSet = new Set<string>();
 /** Lecturas seguidas en las que cada teléfono no apareció. */
 const missing = new Map<string, number>();
 
@@ -1656,11 +1704,17 @@ async function refresh(): Promise<DeviceInfo[]> {
       missing.delete(serial);
       void invoke("stop_mirror", { serial }).catch(() => {});
       removeTile(serial);
+      gboardSet.delete(serial);
     }
   }
   for (const d of devices) {
     const tile = ensureTile(d);
     tile.adbState = d.state;
+    if (d.state === "device" && settings.forceGboard && !gboardSet.has(d.serial)) {
+      gboardSet.add(d.serial);
+      // Sin Gboard instalado (p. ej. algunos Samsung) no se avisa: es automático.
+      void invoke("set_gboard", { serial: d.serial }).catch(() => {});
+    }
     if (d.state === "unauthorized") setTileState(tile, "error", t("tile.unauthorized"));
     else if (d.state !== "device") setTileState(tile, "error", t("tile.offline"));
     else if (tile.state === "error" && !tile.failedAt) setTileState(tile, "idle", t("tile.idle"));
@@ -2149,6 +2203,14 @@ function initSettingsUI() {
     saveSettings();
   });
 
+  const gb = $<HTMLInputElement>("set-gboard");
+  gb.checked = settings.forceGboard;
+  gb.addEventListener("change", () => {
+    settings.forceGboard = gb.checked;
+    saveSettings();
+    if (gb.checked) gboardSet.clear();
+  });
+
   const namingSel = $<HTMLSelectElement>("set-naming");
   namingSel.value = settings.naming;
   namingSel.addEventListener("change", () => {
@@ -2175,6 +2237,7 @@ function initSettingsUI() {
     saveSettings();
     applyI18n();
     renderGroups();
+    renderGame();
     updateStatus();
     refreshNames();
     for (const tile of tiles.values()) {
@@ -2256,27 +2319,47 @@ interface ForeignAdb {
   port: number;
   devices: number;
 }
-let foreignPorts: number[] = [];
 
+let freeingAdb = false;
 async function checkForeignAdb() {
-  const found = (await invoke<ForeignAdb[]>("foreign_adb").catch(() => [])).filter((f) => f.devices > 0);
-  foreignPorts = found.map((f) => f.port);
+  if (freeingAdb) return;
+  const [found, health] = await Promise.all([
+    invoke<ForeignAdb[]>("foreign_adb").catch(() => [] as ForeignAdb[]),
+    invoke<{ usb: number | null; adb: number }>("adb_health").catch(() => ({ usb: null, adb: 0 })),
+  ]);
+  const holders = found.filter((f) => f.devices > 0);
+  // Windows ve más teléfonos de depuración que adb: adb perdió algunos.
+  const missing = health.usb !== null && health.usb > health.adb;
   const banner = $("adb-warning");
-  banner.hidden = !found.length;
-  if (found.length) {
-    const n = found.reduce((sum, f) => sum + f.devices, 0);
-    $("adb-warning-text").textContent = t("adb.warning", { port: found.map((f) => f.port).join(", "), n });
+  banner.hidden = !holders.length && !missing;
+  if (holders.length) {
+    const n = holders.reduce((sum, f) => sum + f.devices, 0);
+    $("adb-warning-text").textContent = t("adb.warning", { port: holders.map((f) => f.port).join(", "), n });
+  } else if (missing) {
+    $("adb-warning-text").textContent = t("adb.missing", { usb: health.usb!, adb: health.adb });
   }
 }
 
+// Liberar: cierra todos los adb (también el de otra app, a la fuerza si no responde) y arranca el
+// de Aguará de cero, que vuelve a buscar todos los teléfonos. Después reconecta el video.
 $("adb-free").addEventListener("click", async () => {
+  const btn = $<HTMLButtonElement>("adb-free");
+  if (freeingAdb) return;
+  freeingAdb = true;
+  btn.disabled = true;
+  $("adb-warning-text").textContent = t("adb.freeing");
   try {
-    await invoke("free_adb", { ports: foreignPorts });
+    const n = await invoke<number>("reset_adb");
     $("adb-warning").hidden = true;
-    toast(t("adb.freed"), "ok");
-    setTimeout(() => void refresh(), 2500);
+    toast(t("adb.freedN", { n }), "ok");
+    await refresh();
+    await startAll();
   } catch (e) {
     toast(String(e), "err");
+  } finally {
+    freeingAdb = false;
+    btn.disabled = false;
+    void checkForeignAdb();
   }
 });
 
@@ -2400,9 +2483,6 @@ function applyLayout() {
     el.hidden = !it.on;
     box.appendChild(el);
   }
-  // Con columnas fijas el tamaño lo da el ancho de la ventana.
-  $<HTMLInputElement>("tile-width").disabled = l.cols > 0;
-  $<HTMLInputElement>("lp-size").disabled = l.cols > 0;
 }
 function renderLayoutPop() {
   const l = layoutPrefs;
@@ -2551,6 +2631,10 @@ $("dist-screenshot").addEventListener("click", () => {
   );
 });
 
+$("dist-gboard").addEventListener("click", () => {
+  void forSelected((serial) => invoke("set_gboard", { serial }), "send.lblGboard");
+});
+
 $("group-save").addEventListener("click", () => {
   const input = $<HTMLInputElement>("group-name");
   const name = input.value.trim();
@@ -2601,3 +2685,74 @@ void poll().finally(() => {
   setTimeout(hideSplash, Math.max(0, 900 - (performance.now() - bootStart)));
 });
 setInterval(() => void poll(), 3000);
+
+// Chocotorta flotante para Pompi: se arrastra a donde moleste menos y recuerda el lugar; un
+// clic sin arrastrar la "come".
+(() => {
+  const btn = document.getElementById("chocotorta");
+  if (!btn) return;
+  const place = (x: number, y: number) => {
+    const m = 4;
+    x = Math.max(m, Math.min(window.innerWidth - btn.offsetWidth - m, x));
+    y = Math.max(m, Math.min(window.innerHeight - btn.offsetHeight - m, y));
+    btn.style.left = `${x}px`;
+    btn.style.top = `${y}px`;
+    btn.style.right = "auto";
+    btn.style.bottom = "auto";
+  };
+  try {
+    const p = JSON.parse(localStorage.getItem("aguara.chocotorta") ?? "null");
+    if (p) place(p.x, p.y);
+  } catch {
+    /* sin lugar guardado */
+  }
+  let start: { x: number; y: number; dx: number; dy: number } | null = null;
+  let moved = false;
+  btn.addEventListener("pointerdown", (e) => {
+    const r = btn.getBoundingClientRect();
+    start = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top };
+    moved = false;
+    btn.setPointerCapture(e.pointerId);
+  });
+  btn.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
+    moved = true;
+    btn.classList.add("dragging");
+    place(e.clientX - start.dx, e.clientY - start.dy);
+  });
+  btn.addEventListener("pointerup", () => {
+    start = null;
+    btn.classList.remove("dragging");
+    if (moved) {
+      const r = btn.getBoundingClientRect();
+      localStorage.setItem("aguara.chocotorta", JSON.stringify({ x: r.left, y: r.top }));
+      return;
+    }
+    btn.classList.remove("yum");
+    void btn.offsetWidth;
+    btn.classList.add("yum");
+    toast(t("choco.yum"), "ok", 2500);
+  });
+  window.addEventListener("resize", () => {
+    if (btn.style.left) {
+      const r = btn.getBoundingClientRect();
+      place(r.left, r.top);
+    }
+  });
+})();
+
+initGame({
+  toast: (msg, kind = "", ms = 4000) => toast(msg, kind, ms),
+  yum: () => {
+    const b = document.getElementById("chocotorta");
+    if (!b) return;
+    b.classList.remove("yum");
+    void b.offsetWidth;
+    b.classList.add("yum");
+  },
+  open: () => {
+    const r = document.querySelector<HTMLButtonElement>('.rail-btn[data-rail="goals"]');
+    if (r && !r.classList.contains("active")) r.click();
+  },
+});

@@ -120,6 +120,90 @@ pub fn foreign_adb_servers() -> Vec<ForeignAdb> {
         .collect()
 }
 
+/// Teléfonos con depuración USB que ve el sistema por USB, los tome o no adb. Sirve para darse
+/// cuenta de que adb "perdió" teléfonos: Windows los ve, adb no. Solo Windows (en otros
+/// sistemas devuelve None y no se compara).
+#[cfg(windows)]
+pub fn usb_adb_devices() -> Option<usize> {
+    // La interfaz de depuración USB de Android es clase ff, subclase 42, protocolo 01.
+    let script = "@(Get-CimInstance Win32_PnPEntity -Filter \"PNPDeviceID LIKE 'USB\\\\VID_%'\" | \
+                  Where-Object { $_.Status -eq 'OK' -and ($_.CompatibleID -match '^USB\\\\Class_ff&SubClass_42&Prot_01$') }).Count";
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]).stdin(std::process::Stdio::null());
+    hide_window(&mut cmd);
+    let out = cmd.output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+#[cfg(not(windows))]
+pub fn usb_adb_devices() -> Option<usize> {
+    None
+}
+
+/// Teléfonos que ve el adb normal (incluye los "sin autorizar").
+pub fn adb_device_count() -> usize {
+    count_devices(5037)
+}
+
+/// Reinicia adb de cero: cierra TODOS los servers de adb (el normal y los de otras apps), a la
+/// fuerza si no responden, y vuelve a arrancar el normal. Hace falta reiniciar también el
+/// normal porque, una vez que no pudo abrir un teléfono (lo tenía otro adb), no lo vuelve a
+/// buscar solo. Devuelve cuántos teléfonos ve después.
+pub fn reset_adb() -> std::result::Result<usize, String> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let adb_pids: std::collections::HashSet<u32> = sys
+        .processes()
+        .iter()
+        .filter(|(_, p)| p.name().to_string_lossy().to_ascii_lowercase().starts_with("adb"))
+        .map(|(pid, _)| pid.as_u32())
+        .collect();
+    // Servers = procesos adb que escuchan en un puerto bajo (los altos son túneles).
+    let servers: Vec<(u32, u16)> = listening_ports(&adb_pids)
+        .into_iter()
+        .filter_map(|(pid, ports)| ports.into_iter().filter(|p| *p < 10_000).min().map(|p| (pid, p)))
+        .collect();
+    // 1) Pedir amablemente que se cierren.
+    for (_, port) in &servers {
+        let mut cmd = std::process::Command::new(adb_exe());
+        cmd.args(["-P", &port.to_string(), "kill-server"]).stdin(std::process::Stdio::null());
+        hide_window(&mut cmd);
+        let _ = cmd.output();
+    }
+    // 2) Al que siga vivo después de 3 s, cerrarlo a la fuerza (otras apps a veces no responden).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let alive: Vec<u32> =
+            servers.iter().map(|(pid, _)| *pid).filter(|pid| sys.process(Pid::from_u32(*pid)).is_some()).collect();
+        if alive.is_empty() {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            for pid in alive {
+                if let Some(p) = sys.process(Pid::from_u32(pid)) {
+                    p.kill();
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    // 3) Arrancar el normal: busca todos los teléfonos desde cero.
+    let mut cmd = std::process::Command::new(adb_exe());
+    cmd.arg("start-server").stdin(std::process::Stdio::null());
+    hide_window(&mut cmd);
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    // Darle un momento para que abra cada teléfono.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    Ok(adb_device_count())
+}
+
 /// Puertos TCP en escucha de cada uno de esos procesos.
 #[cfg(windows)]
 fn listening_ports(pids: &std::collections::HashSet<u32>) -> std::collections::HashMap<u32, Vec<u16>> {

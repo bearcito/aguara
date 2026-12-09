@@ -21,6 +21,7 @@ thiserror = "1"
 ffmpeg-sidecar = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
+tauri-plugin-single-instance = "2"
 
 [profile.release]
 codegen-units = 1

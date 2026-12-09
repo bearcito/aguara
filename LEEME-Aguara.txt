@@ -1,4 +1,4 @@
-AGUARÁ 0.1.11 · versión de prueba
+AGUARÁ 0.1.15 · versión de prueba
 =================================
 
 Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectados por USB.
@@ -7,7 +7,7 @@ Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectad
 1. INSTALAR
 -----------
 En Windows
-1. Abrí "Aguará_0.1.10_x64-setup.exe".
+1. Abrí "Aguará_0.1.15_x64-setup.exe".
    Si aparece "Windows protegió su PC", tocá "Más información" y después
    "Ejecutar de todas formas". El aviso sale porque el instalador no está firmado.
 2. No pide permisos de administrador. Queda en el menú Inicio como "Aguará".
@@ -16,7 +16,7 @@ En Windows
    Si al principio no aparece ninguno, esperá y tocá "Buscar".
 
 En Mac (macOS 11 o posterior)
-1. Abrí "Aguará_0.1.10_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
+1. Abrí "Aguará_0.1.15_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
 2. La primera vez abrila con clic derecho > "Abrir" y confirmá. El aviso sale porque la app no
    está firmada por Apple. Si dice que "está dañada", abrí la Terminal y pegá:
        xattr -cr /Applications/Aguará.app
@@ -50,7 +50,7 @@ Además, en Samsung:
 3. USO DIARIO
 -------------
 La pantalla
-- A la izquierda está el menú: Teléfonos, Enviar, Automatizar, Grupos y Ajustes.
+- A la izquierda está el menú: Teléfonos, Enviar, Automatizar, Grupos, Objetivos y Ajustes.
 - En el medio, los teléfonos. Aparecen solos al conectarlos.
 - Abajo, la barra de acciones. A la izquierda dice SIEMPRE a qué teléfonos van las acciones:
   los que elegiste o, si no elegiste ninguno, el último que tocaste.
@@ -62,7 +62,8 @@ Ver y manejar
 - Lo que hagas en un teléfono elegido se repite en todos los elegidos.
 - Barra de acciones: Atrás, Inicio, Recientes, Desbloquear, Bloquear, Abrir app, Abrir link
   copiado, Aceptar solicitudes, Captura y "Más" (audio, volumen, reiniciar video y el resto).
-- Botón "Diseño" (arriba): elegí cuántas columnas de teléfonos, el tamaño y el espacio; y en
+- Botón "Diseño" (arriba): elegí cuántas columnas de teléfonos, el tamaño y el espacio (el
+  tamaño no cambia la cantidad de columnas fijas); y en
   la barra de acciones, si va abajo, arriba u oculta, qué botones se ven y en qué orden.
   "Volver al diseño original" deshace todo.
 - Desbloquear enciende la pantalla y la desbloquea. Si el teléfono tiene PIN o patrón, queda
@@ -85,6 +86,8 @@ Organizar la pantalla
 
 Texto y links
 - Ctrl+V pega en el teléfono lo que copiaste en la PC.
+- Teclado: Aguará pone Gboard en cada teléfono al conectarlo y cada vez que se abre. Para
+  cambiarlo a mano o apagarlo: menú "Enviar" > Teclado.
 - Para abrir un post, perfil o video: copiá el link en la PC y tocá "Abrir link copiado" en la
   barra de acciones. También: menú "Enviar" > pegá el link > "Abrir".
 
@@ -94,12 +97,15 @@ Cuentas
 - Si el clic abre la app pero no entra solo en la cuenta, ponele con el lápiz el nombre
   tal como lo muestra la app. Pasa siempre en Facebook, y en Instagram cuando la cuenta
   cambió de nombre de usuario. Desde ahí, el clic entra solo.
+- En cada red, arriba va la cuenta MENOS USADA, con cuándo y cuántas veces entraste a cada
+  una desde Aguará.
 
 Más opciones (botón "Más", los tres puntos de cada teléfono, o clic derecho en su barra)
 - Escuchar el audio del teléfono en la PC, cambiar el nombre, ver la ficha, reiniciar el video.
 - Aceptar solicitudes de Facebook: abre Facebook en Solicitudes y, antes de cada toque, lee
-  la pantalla y toca solo un "Confirmar" que tenga su "Eliminar" al lado. Frena si Facebook
-  sale de la lista (perfil, video, otra app) y cuando no quedan. Mientras algo se hace solo
+  la pantalla y toca solo un "Confirmar" que tenga su "Eliminar" al lado. Después comprueba
+  que ESA persona quedó aceptada. Si un toque abre un chat o un perfil, vuelve atrás y sigue.
+  Frena si Facebook sale de la lista y cuando no quedan. Tarda unos 5 segundos por solicitud. Mientras algo se hace solo
   (aceptar solicitudes, cambiar de cuenta), arriba aparece "Detener tareas": lo frena al
   instante. El teléfono ocupado muestra un reloj de arena.
 
@@ -107,6 +113,18 @@ Capturas
 - "Captura" en la barra de acciones guarda una captura EN LA PC (no en el teléfono), en
   Imágenes\Aguará, con una carpeta por día (por ejemplo 2026-11-09). Al sacarla aparece un
   aviso con el botón "Abrir carpeta".
+
+Objetivos (el trofeo del menú)
+- Cuenta del equipo: escribí tu nombre y una contraseña, poné el código de equipo (te lo pasa
+  Nahuel) y tocá "Crear cuenta". Las próximas veces, solo "Entrar". Desde cualquier PC.
+- Metas de hoy: crear 1 cuenta nueva (se suma con +), aceptar 30 solicitudes y entrar a 5
+  cuentas (estas dos se cuentan solas). Podés agregar o quitar metas.
+- Pendientes: tu lista del día. "Sugerir rutina" agrega la rutina recomendada.
+- Puntos: cada avance +2 XP, meta cumplida sus puntos, pendiente hecho +10, y todas las metas
+  del día +100 XP y una chocotorta 🍫. Cada 300 XP subís de nivel; la racha 🔥 cuenta los
+  días seguidos cumpliendo todo.
+- Ranking: todo el equipo, por XP de la semana o total. Solo se comparten logros, nunca las
+  cuentas de los teléfonos.
 
 Scripts
 - Menú "Automatizar": grabá o escribí una secuencia de toques y ejecutala en
@@ -145,9 +163,9 @@ y las cuentas de Google siguen iniciadas.
 ------------------
 - No aparece un teléfono: probá otro cable (tiene que ser de datos) y aceptá el aviso
   de depuración en el teléfono.
-- Faltan teléfonos y arriba aparece "Otro adb abierto…": tocá "Liberar teléfonos".
-  Pasa cuando queda abierto otro adb (de otra app o de una sesión vieja) que se quedó
-  con algunos teléfonos.
+- Faltan teléfonos y arriba aparece un aviso ("Hay 7 teléfonos enchufados pero Aguará ve 4"
+  u "Otro adb abierto…"): tocá "Liberar teléfonos". Cierra todos los adb (también los de
+  otras apps, como Fire Toolbox) y vuelve a conectar todo.
 - Los teléfonos aparecen y desaparecen: cerrá Panda, scrcpy y cualquier otro programa
   que use adb. Aguará comparte el adb de Panda para no pelearse, pero lo más estable
   es tener una sola app abierta.

@@ -321,6 +321,27 @@ pub async fn device_details(
     .map_err(|e| e.to_string())
 }
 
+/// Pone Gboard como teclado del teléfono (lo habilita si estaba apagado). Error si no está
+/// instalado.
+#[tauri::command]
+pub async fn set_gboard(serial: String, state: State<'_, AppState>) -> Result<(), String> {
+    let manager = state.manager.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let script = "id=$(ime list -a -s | grep -m1 '^com.google.android.inputmethod.latin/');              if [ -z \"$id\" ]; then echo NOGBOARD; else ime enable \"$id\" >/dev/null 2>&1;              ime set \"$id\" >/dev/null 2>&1; echo \"CUR=$(settings get secure default_input_method)\"; fi";
+        let out = manager.adb().shell(&serial, script).map_err(|e| e.to_string())?;
+        if out.contains("NOGBOARD") {
+            return Err("Gboard no está instalado en este teléfono".into());
+        }
+        if out.contains("CUR=com.google.android.inputmethod.latin/") {
+            Ok(())
+        } else {
+            Err("Android no dejó cambiar el teclado".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Abre una app por su paquete (lanza su actividad principal).
 #[tauri::command]
 pub async fn launch_app(serial: String, package: String, state: State<'_, AppState>) -> Result<(), String> {
@@ -377,6 +398,31 @@ pub async fn free_adb(ports: Vec<u16>) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Cuántos teléfonos con depuración USB ve el sistema y cuántos ve adb. Si el sistema ve más,
+/// adb perdió algunos y hay que reiniciarlo.
+#[derive(serde::Serialize)]
+pub struct AdbHealth {
+    usb: Option<usize>,
+    adb: usize,
+}
+
+#[tauri::command]
+pub async fn adb_health() -> Result<AdbHealth, String> {
+    tauri::async_runtime::spawn_blocking(|| AdbHealth {
+        usb: crate::transport::usb_adb_devices(),
+        adb: crate::transport::adb_device_count(),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// "Liberar teléfonos": cierra todos los adb (también los de otras apps) y arranca el normal de
+/// cero. Devuelve cuántos teléfonos ve después.
+#[tauri::command]
+pub async fn reset_adb() -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(crate::transport::reset_adb).await.map_err(|e| e.to_string())?
 }
 
 /// Abre un link en el teléfono: Android lo manda a la app que lo maneja (un post de Instagram
@@ -687,8 +733,11 @@ fn is_delete_button(n: &crate::domain::ui::UiNode) -> bool {
 
 /// Acepta las solicitudes de amistad pendientes en Facebook. Antes de CADA toque lee la pantalla,
 /// busca un botón "Confirmar"/"Aceptar" que tenga su "Eliminar" en la misma fila y toca solo ese;
-/// después verifica que haya tenido efecto. Frena si Facebook sale de la lista (perfil, video,
-/// otra app), si no queda ninguna o al llegar a `max`. Devuelve cuántas se aceptaron de verdad.
+/// después verifica que haya tenido efecto. Probado en un Redmi A5: al confirmar, Facebook
+/// reacomoda la lista dos veces (enseguida y ~1,5 s después) y mueve filas de arriba y de abajo,
+/// así que tocar varias con una sola lectura termina en otra cosa (se abrió un chat). Frena si
+/// Facebook sale de la lista (perfil, video, chat, otra app), si no queda ninguna o al llegar a
+/// `max`. Devuelve cuántas se aceptaron de verdad.
 #[tauri::command]
 pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: State<'_, AppState>) -> Result<u32, String> {
     let manager = state.manager.clone();
@@ -796,9 +845,10 @@ pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: Sta
         let mut saw_facebook = nodes.iter().any(|n| n.package == "com.facebook.katana");
         let mut scrolls = 0u32;
         let mut fails = 0u32;
+        let mut recovered = false;
         // Último toque, a verificar con la lectura siguiente: (cuántos "Confirmar" había, cuántos
-        // "Ahora son amigos" había).
-        let mut pending: Option<(usize, usize)> = None;
+        // "Ahora son amigos" había, cuántos se tocaron, descripción del botón tocado).
+        let mut pending: Option<(usize, usize, u32, String)> = None;
         let now_friends = |n: &crate::domain::ui::UiNode| {
             let v = format!("{} {}", n.text, n.desc).to_lowercase();
             v.contains("ahora son amigos") || v.contains("now friends")
@@ -811,9 +861,9 @@ pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: Sta
         // solicitud y no otro botón. Tiene que estar entero a la vista (no detrás de la barra de
         // Android). Se toca uno solo y se vuelve a leer la pantalla: la lista se mueve con cada
         // confirmación, así que nunca se reutilizan posiciones de una lectura anterior.
-        let request_button = |nodes: &[crate::domain::ui::UiNode]| -> Option<(i32, i32)> {
+        let request_buttons = |nodes: &[crate::domain::ui::UiNode]| -> Vec<(i32, i32, String)> {
             let deletes: Vec<(i32, i32)> = nodes.iter().filter(|n| is_delete_button(n)).map(|n| n.center).collect();
-            nodes
+            let mut found: Vec<&crate::domain::ui::UiNode> = nodes
                 .iter()
                 .filter(|n| is_confirm_button(n))
                 .filter(|n| {
@@ -821,14 +871,34 @@ pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: Sta
                     y2 - y1 >= 40 && y1 >= safe_top && y2 <= safe_bottom
                 })
                 .filter(|n| deletes.iter().any(|d| (d.1 - n.center.1).abs() <= 30 && d.0 > n.center.0))
-                .min_by_key(|n| (!n.clickable, n.center.1))
-                .map(|n| n.center)
+                .collect();
+            // Un botón por fila (Facebook a veces expone el texto y su contenedor): el que se
+            // puede tocar primero. Después, de abajo hacia arriba.
+            found.sort_by_key(|n| (n.center.1, !n.clickable));
+            let mut rows: Vec<(i32, i32, String)> = Vec::new();
+            for n in found {
+                if rows.last().map_or(true, |r| (n.center.1 - r.1).abs() > 30) {
+                    rows.push((n.center.0, n.center.1, n.desc.trim().to_string()));
+                }
+            }
+            rows.reverse();
+            rows
         };
         // Verifica el último toque: tuvo efecto si hay menos "Confirmar" o más "Ahora son amigos".
-        let verify = |nodes: &[crate::domain::ui::UiNode], pending: &mut Option<(usize, usize)>, accepted: &mut u32, fails: &mut u32| {
-            if let Some((confirms, friends)) = pending.take() {
-                if count_confirm(nodes) < confirms || count_friends(nodes) > friends {
-                    *accepted += 1;
+        let verify = |nodes: &[crate::domain::ui::UiNode], pending: &mut Option<(usize, usize, u32, String)>, accepted: &mut u32, fails: &mut u32| {
+            if let Some((confirms, friends, tapped, desc)) = pending.take() {
+                // Facebook pone el nombre en el botón ("Confirmar la solicitud de amistad de X"):
+                // si esa solicitud ya no tiene su Confirmar, se aceptó. Contar botones no sirve
+                // solo, porque al sacar la fila aceptada Facebook trae otra de más abajo.
+                let ok = if desc.chars().count() > 24 {
+                    u32::from(!nodes.iter().any(|n| n.desc.trim() == desc && is_confirm_button(n)))
+                } else {
+                    let gone = confirms.saturating_sub(count_confirm(nodes));
+                    let new_friends = count_friends(nodes).saturating_sub(friends);
+                    (gone.max(new_friends) as u32).min(tapped)
+                };
+                if ok > 0 {
+                    *accepted += ok;
                     *fails = 0;
                 } else {
                     *fails += 1;
@@ -852,17 +922,26 @@ pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: Sta
                 Err(e) => return Err(e),
             };
             saw_facebook |= nodes.iter().any(|n| n.package == "com.facebook.katana");
+            // Fuera de la lista (un toque abrió un chat o un perfil, que son de la misma app y
+            // pasan el control de foco): volver una vez con Atrás. Nunca contar en esa pantalla:
+            // ahí no hay "Confirmar" y parecería que se aceptaron todas.
+            if !on_list(&nodes) {
+                if pending.take().is_some() && !recovered {
+                    recovered = true;
+                    sh("input keyevent 4")?;
+                    if !pause(1500) {
+                        break;
+                    }
+                    continue;
+                }
+                return stop_with(accepted, "Facebook salió de la lista de solicitudes; frené para no tocar otra cosa");
+            }
             verify(&nodes, &mut pending, &mut accepted, &mut fails);
             if fails >= 2 {
                 return stop_with(accepted, "Facebook no respondió a los toques en Confirmar");
             }
             if accepted >= max {
                 break;
-            }
-            // Si ya no estamos en la lista de solicitudes (se abrió un perfil, un video, otra
-            // app), frenar: cualquier toque caería en otra cosa.
-            if !on_list(&nodes) {
-                return stop_with(accepted, "Facebook salió de la lista de solicitudes; frené para no tocar otra cosa");
             }
             // Facebook avisa cuando no queda ninguna.
             if nodes.iter().any(|n| {
@@ -871,29 +950,43 @@ pub async fn accept_friend_requests(serial: String, max: Option<u32>, state: Sta
             }) {
                 break;
             }
-            match request_button(&nodes) {
-                Some((x, y)) => {
+            let targets = request_buttons(&nodes);
+            match targets.is_empty() {
+                false => {
                     scrolls = 0;
-                    // Si alguien cambió de app en el teléfono, no tocar. Con el espejo activo el
-                    // teléfono lista más de una pantalla: mirar todas las líneas.
-                    // Control y toque en una sola orden (una ida y vuelta menos): solo toca si
-                    // Facebook es lo único adelante.
+                    // Una sola: la de más arriba (la lista viene de abajo hacia arriba).
+                    let (x, y, desc) = targets[targets.len() - 1].clone();
+                    let points = format!("{x},{y}");
                     let before = (count_confirm(&nodes), count_friends(&nodes));
+                    // Control y toque en una sola orden: solo toca si Facebook es lo único
+                    // adelante (con el espejo activo el teléfono lista más de una pantalla: se
+                    // miran todas las líneas).
                     let out = sh(&format!(
-                        "f=$(dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep 'u0 '); \
+                        "n=0; for p in {points}; do \
+                         f=$(dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep 'u0 '); \
                          if echo \"$f\" | grep -q com.facebook.katana && ! echo \"$f\" | grep -v -q com.facebook.katana; \
-                         then input tap {x} {y}; echo TAPPED; else echo OTHER; fi"
+                         then input tap ${{p%,*}} ${{p#*,}}; n=$((n+1)); sleep 0.3; else echo OTHER; break; fi; done; echo TAPPED=$n"
                     ))?;
-                    if !out.contains("TAPPED") {
+                    let tapped: u32 = out
+                        .lines()
+                        .find_map(|l| l.trim().strip_prefix("TAPPED="))
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
+                    if tapped > 0 {
+                        pending = Some((before.0, before.1, tapped, desc));
+                    }
+                    if out.contains("OTHER") {
+                        if let Ok(nodes) = read_screen() {
+                            verify(&nodes, &mut pending, &mut accepted, &mut fails);
+                        }
                         return stop_with(accepted, "se cambió de app en el teléfono; frené para no tocar otra cosa");
                     }
-                    pending = Some(before);
-                    // Corta: la lectura siguiente ya espera a que Facebook deje de moverse.
-                    if !pause(400) {
+                    // Esperar a que Facebook termine de reacomodar la lista antes de leerla.
+                    if !pause(1200) {
                         break;
                     }
                 }
-                None => {
+                true => {
                     // Ninguna solicitud entera a la vista: bajar la lista (hasta 3 veces seguidas).
                     if scrolls >= 3 {
                         break;

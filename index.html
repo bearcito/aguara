@@ -28,6 +28,7 @@
         <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
         <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 18h2" /></symbol>
         <symbol id="i-fox" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1d1b24"/><polygon points="112,84 212,182 300,182 400,84 418,252 256,430 94,252" fill="#f0761d"/><polygon points="134,128 194,188 146,226" fill="#7a3510"/><polygon points="378,128 318,188 366,226" fill="#7a3510"/><polygon points="212,182 300,182 256,262" fill="#d9600f"/><polygon points="94,252 196,266 256,336 316,266 418,252 256,430" fill="#fff4e8"/><ellipse cx="190" cy="242" rx="17" ry="10" transform="rotate(18 190 242)" fill="#1d1b24"/><ellipse cx="322" cy="242" rx="17" ry="10" transform="rotate(-18 322 242)" fill="#1d1b24"/><polygon points="232,398 280,398 256,430" fill="#1d1b24"/></symbol>
+        <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a2.5 2.5 0 0 0 3 4M16 6h3a2.5 2.5 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4" /></symbol>
         <symbol id="i-edit" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4M4 20l1-4.5L15.5 5a1.4 1.4 0 0 1 2 0l1.5 1.5a1.4 1.4 0 0 1 0 2L8.5 19z" /></symbol>
         <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M15 7l5 5-5 5" /></symbol>
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M20 4 3.5 10.5l7 2.5 2.5 7z" /><path d="M10.5 13 20 4" /></symbol>
@@ -55,11 +56,13 @@
           <button class="rail-btn" data-rail="send" type="button"><svg class="ic"><use href="#i-send" /></svg><span data-i18n="tab.send">Enviar</span></button>
           <button class="rail-btn" data-rail="script" type="button"><svg class="ic"><use href="#i-code" /></svg><span data-i18n="tab.script">Automatizar</span></button>
           <button class="rail-btn" data-rail="groups" type="button"><svg class="ic"><use href="#i-layers" /></svg><span data-i18n="tab.groups">Grupos</span></button>
+          <button class="rail-btn" data-rail="goals" type="button"><svg class="ic"><use href="#i-trophy" /></svg><span data-i18n="tab.goals">Objetivos</span></button>
           <span class="rail-sep"></span>
           <button class="rail-btn" data-rail="settings" type="button"><svg class="ic"><use href="#i-sliders" /></svg><span data-i18n="tab.settings">Ajustes</span></button>
         </nav>
         <div class="spacer"></div>
         <div class="side-foot">
+          <button id="gm-pill" class="gm-pill" type="button" hidden data-i18n-title="game.pillHelp"></button>
           <div class="pill" id="status-pill">
             <span class="pill-dot"></span><span id="status">—</span>
           </div>
@@ -173,6 +176,7 @@
           <button class="tab active" data-tab="script" data-i18n="tab.script">Script</button>
           <button class="tab" data-tab="send" data-i18n="tab.send">Envío</button>
           <button class="tab" data-tab="groups" data-i18n="tab.groups">Grupos</button>
+          <button class="tab" data-tab="goals" data-i18n="tab.goals">Objetivos</button>
           <button class="tab" data-tab="settings" data-i18n="tab.settings">Ajustes</button>
         </div>
 
@@ -241,6 +245,14 @@ key BACK</textarea>
             <span data-i18n="send.shot">Capturas de pantalla</span>
             <button id="dist-screenshot" class="btn" data-i18n="send.shotBtn">Capturar seleccionados</button>
           </div>
+          <div class="field">
+            <span data-i18n="send.kbd">Teclado</span>
+            <button id="dist-gboard" class="btn" data-i18n="send.gboardBtn">Pasar a Gboard</button>
+            <label class="check">
+              <input type="checkbox" id="set-gboard" />
+              <span data-i18n="settings.gboard">Volver a poner Gboard cada vez que se conecta o se abre Aguará</span>
+            </label>
+          </div>
           <div id="dist-status" class="feedback"></div>
         </section>
 
@@ -255,6 +267,74 @@ key BACK</textarea>
           </label>
           <div id="group-list" class="chips"></div>
           <div id="group-status" class="feedback"></div>
+        </section>
+
+        <section class="pane" data-pane="goals">
+          <div id="gm-acct-out" class="gm-card">
+            <strong data-i18n="acc.title">Cuenta del equipo</strong>
+            <p class="hint" data-i18n="acc.teamHelp">Entrá con tu nombre para que el equipo vea tus logros (solo logros: nunca las cuentas de los teléfonos).</p>
+            <input type="text" id="gm-acc-name" data-i18n-placeholder="acc.name" placeholder="Tu nombre" autocomplete="username" />
+            <input type="password" id="gm-acc-pass" data-i18n-placeholder="acc.pass" placeholder="Contraseña" autocomplete="current-password" />
+            <input type="text" id="gm-acc-team" data-i18n-placeholder="acc.team" placeholder="Código de equipo (solo para crear la cuenta)" />
+            <div class="row">
+              <button id="gm-acc-login" class="btn primary" type="button" data-i18n="acc.login">Entrar</button>
+              <button id="gm-acc-register" class="btn" type="button" data-i18n="acc.register">Crear cuenta</button>
+            </div>
+            <div id="gm-acc-msg" class="feedback"></div>
+          </div>
+          <div id="gm-acct-in" class="gm-acct-in" hidden>
+            <span data-i18n="acc.as">Conectado como</span> <strong id="gm-acc-who"></strong>
+            <span id="gm-sync" class="gm-sync"></span>
+            <button id="gm-acc-logout" class="btn ghost small-btn" type="button" data-i18n="acc.logout">Salir</button>
+          </div>
+          <div id="gm-empty" class="gm-card">
+            <p class="hint" data-i18n="game.emptyHelp">Agregá a quien está trabajando para empezar a sumar puntos.</p>
+            <div class="row">
+              <input type="text" id="gm-user-name2" data-i18n-placeholder="game.userPh" placeholder="Nombre" />
+              <button id="gm-user-add2" class="btn primary" type="button" data-i18n="game.addUser">Agregar</button>
+            </div>
+          </div>
+          <div id="gm-body">
+            <div class="gm-users" id="gm-users"></div>
+            <div class="gm-card gm-me">
+              <div class="gm-avatar" id="gm-avatar"></div>
+              <div class="gm-me-main">
+                <div class="gm-me-top"><strong id="gm-name"></strong><span class="gm-lv" id="gm-level"></span></div>
+                <div class="gm-bar xp"><span id="gm-xpbar"></span></div>
+                <div class="gm-me-sub"><span id="gm-xp"></span><span id="gm-streak"></span><span id="gm-chocos"></span></div>
+              </div>
+            </div>
+
+            <h3 class="gm-h"><span data-i18n="game.today">Metas de hoy</span> <span class="count-badge" id="gm-goals-count"></span></h3>
+            <div id="gm-goals" class="gm-list"></div>
+            <div class="row gm-add">
+              <input type="text" id="gm-goal-title" data-i18n-placeholder="game.goalPh" placeholder="Nueva meta (ej. Crear 2 cuentas)" />
+              <input type="number" id="gm-goal-target" min="1" max="999" value="1" data-i18n-title="game.targetHelp" />
+              <button id="gm-goal-add" class="btn" type="button" data-i18n="game.add">Agregar</button>
+            </div>
+
+            <h3 class="gm-h"><span data-i18n="game.todos">Pendientes</span> <span class="count-badge" id="gm-todos-count"></span>
+              <button id="gm-routine" class="btn ghost small-btn" type="button" data-i18n="game.routine">Sugerir rutina</button></h3>
+            <div id="gm-todos" class="gm-list"></div>
+            <div class="row gm-add">
+              <input type="text" id="gm-todo-text" data-i18n-placeholder="game.todoPh" placeholder="Algo para hacer hoy…" />
+              <button id="gm-todo-add" class="btn" type="button" data-i18n="game.add">Agregar</button>
+            </div>
+
+            <h3 class="gm-h"><span data-i18n="game.board">Ranking</span> <span class="count-badge" id="gm-board-scope"></span>
+              <span class="seg" id="gm-board-mode"><button class="seg-btn" type="button" data-v="week" data-i18n="game.week">Semana</button><button class="seg-btn" type="button" data-v="total" data-i18n="game.total">Total</button></span></h3>
+            <ol id="gm-board" class="gm-board"></ol>
+
+            <details class="ref gm-more">
+              <summary data-i18n="game.manage">Usuarios y puntos</summary>
+              <div class="row">
+                <input type="text" id="gm-user-name" data-i18n-placeholder="game.userPh" placeholder="Nombre" />
+                <button id="gm-user-add" class="btn" type="button" data-i18n="game.addUser">Agregar</button>
+              </div>
+              <button id="gm-user-del" class="btn ghost" type="button" data-i18n="game.delUser">Borrar el usuario elegido</button>
+              <p class="hint small" data-i18n="game.rules">Cada avance de una meta: +2 XP. Meta cumplida: sus puntos. Pendiente hecho: +10 XP. Todas las metas del día: +100 XP y una chocotorta 🍫. Cada 300 XP se sube de nivel. Los datos quedan en esta PC.</p>
+            </details>
+          </div>
         </section>
 
         <section class="pane" data-pane="settings">
@@ -330,6 +410,7 @@ key BACK</textarea>
             <h3><span data-i18n="dv.accounts">Cuentas</span> <span class="count-badge" id="dv-acc-count"></span></h3>
             <button class="btn ghost small-btn" id="dv-acc-settings" data-i18n="dv.accSettings">Ajustes de cuentas</button>
           </div>
+          <p class="hint acc-help" data-i18n="acc.help">Arriba de cada red va la cuenta menos usada. Cuenta las veces que entraste desde Aguará.</p>
           <div id="dv-accounts" class="acc-list"></div>
           <p class="hint small" data-i18n="dv.accHint">Algunas apps (WhatsApp, TikTok) no registran su cuenta en Android: ahí solo se ve si están instaladas.</p>
         </section>
@@ -407,5 +488,23 @@ key BACK</textarea>
         </div>
       </div>
     </div>
+    <!-- Chocotorta para Pompi: se puede arrastrar a cualquier lado. -->
+    <button id="chocotorta" class="chocotorta" type="button" title="Chocotorta para Pompi" aria-label="Chocotorta para Pompi">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <ellipse cx="32" cy="57" rx="26" ry="4" fill="#000" opacity=".25"/>
+        <path d="M8 22 L56 22 L56 52 Q32 56 8 52 Z" fill="#3b2314"/>
+        <rect x="8" y="27" width="48" height="5" fill="#f3e3c3"/>
+        <rect x="8" y="32" width="48" height="2" fill="#c98a3d"/>
+        <rect x="8" y="38" width="48" height="5" fill="#f3e3c3"/>
+        <rect x="8" y="43" width="48" height="2" fill="#c98a3d"/>
+        <path d="M8 22 Q32 14 56 22 Q32 27 8 22 Z" fill="#5a3520"/>
+        <g fill="#2a170c">
+          <circle cx="18" cy="21" r="1.3"/><circle cx="27" cy="19" r="1.1"/><circle cx="36" cy="21.5" r="1.3"/>
+          <circle cx="45" cy="19.5" r="1.1"/><circle cx="23" cy="23" r=".9"/><circle cx="41" cy="23" r=".9"/>
+        </g>
+        <path d="M30 6 q4 4 0 8 q-3 -4 0 -8 Z" fill="#e2483d"/>
+        <rect x="31" y="11" width="2" height="9" rx="1" fill="#f7f2ea"/>
+      </svg>
+    </button>
   </body>
 </html>
