@@ -1,4 +1,4 @@
-AGUARÁ 0.1.16 · versión de prueba
+AGUARÁ 0.1.17 · versión de prueba
 =================================
 
 Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectados por USB.
@@ -7,7 +7,7 @@ Aguará muestra y maneja desde la PC o la Mac varios teléfonos Android conectad
 1. INSTALAR
 -----------
 En Windows
-1. Abrí "Aguará_0.1.16_x64-setup.exe".
+1. Abrí "Aguará_0.1.17_x64-setup.exe".
    Si aparece "Windows protegió su PC", tocá "Más información" y después
    "Ejecutar de todas formas". El aviso sale porque el instalador no está firmado.
 2. No pide permisos de administrador. Queda en el menú Inicio como "Aguará".
@@ -16,7 +16,7 @@ En Windows
    Si al principio no aparece ninguno, esperá y tocá "Buscar".
 
 En Mac (macOS 11 o posterior)
-1. Abrí "Aguará_0.1.16_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
+1. Abrí "Aguará_0.1.17_….dmg" y arrastrá Aguará a la carpeta Aplicaciones.
 2. La primera vez abrila con clic derecho > "Abrir" y confirmá. El aviso sale porque la app no
    está firmada por Apple. Si dice que "está dañada", abrí la Terminal y pegá:
        xattr -cr /Applications/Aguará.app
@@ -86,6 +86,7 @@ Organizar la pantalla
 
 Texto y links
 - Ctrl+V pega en el teléfono lo que copiaste en la PC.
+- Lo que copiás en un teléfono pasa solo al portapapeles de la PC (se apaga en Ajustes).
 - Teclado: Aguará pone Gboard en cada teléfono al conectarlo y cada vez que se abre. Para
   cambiarlo a mano o apagarlo: menú "Enviar" > Teclado.
 - Para abrir un post, perfil o video: copiá el link en la PC y tocá "Abrir link copiado" en la
@@ -114,6 +115,13 @@ Capturas
   Imágenes\Aguará, con una carpeta por día (por ejemplo 2026-11-09). Al sacarla aparece un
   aviso con el botón "Abrir carpeta".
 
+Fotos (para crear perfiles)
+- Menú "Enviar" > Fotos: elegí archivos o una carpeta (o arrastrá fotos desde el Explorador
+  sobre un teléfono) y pasalas a la galería, álbum "Aguara", donde salen primeras. Podés
+  repartir fotos distintas a cada teléfono o mandar todas a cada uno.
+- Exportar: trae las últimas N fotos a Imágenes\Aguará\Fotos\<día>\<teléfono>.
+- "Olvidar fotos ya usadas (photonext)" vuelve a habilitar todas las fotos de la carpeta.
+
 Objetivos (el trofeo del menú)
 - Cuenta del equipo: escribí tu nombre y una contraseña, poné el código de equipo (te lo pasa
   Nahuel) y tocá "Crear cuenta" (la primera vez "Entrar" no anda: la cuenta todavía no
@@ -132,6 +140,10 @@ Objetivos (el trofeo del menú)
 Scripts
 - Menú "Automatizar": grabá o escribí una secuencia de toques y ejecutala en
   los seleccionados. La referencia de comandos está en el mismo panel.
+- Comandos nuevos de fotos:
+  - photo/foto <ruta>: pasa una foto o una carpeta entera a la galería.
+  - photonext/fotonueva <carpeta> [N]: pasa N fotos que todavía no usó ningún teléfono.
+  - exportphotos/exportarfotos [N]: trae a la PC las últimas N fotos del teléfono.
 
 
 4. ATAJOS

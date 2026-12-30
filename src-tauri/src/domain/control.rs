@@ -219,3 +219,72 @@ mod tests {
         assert_eq!(b, vec![99, 0, 0, 0, 1, b'x']);
     }
 }
+
+// ---------- Mensajes del teléfono a la PC (socket de control) ----------
+const DEVICE_MSG_CLIPBOARD: u8 = 0;
+const DEVICE_MSG_ACK_CLIPBOARD: u8 = 1;
+const DEVICE_MSG_UHID_OUTPUT: u8 = 2;
+/// Más que esto no es un portapapeles real: el stream está desincronizado.
+const MAX_CLIPBOARD: usize = 1 << 20;
+
+/// Lee los mensajes que manda el server y llama a `on_clipboard` con cada texto copiado en el
+/// teléfono. Vuelve con Ok cuando el socket se cierra y con Err ante un mensaje desconocido.
+pub fn read_device_messages<R: std::io::Read>(r: &mut R, mut on_clipboard: impl FnMut(String)) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let mut kind = [0u8; 1];
+    loop {
+        match r.read_exact(&mut kind) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e),
+        }
+        match kind[0] {
+            DEVICE_MSG_CLIPBOARD => {
+                let mut len = [0u8; 4];
+                r.read_exact(&mut len)?;
+                let len = u32::from_be_bytes(len) as usize;
+                if len > MAX_CLIPBOARD {
+                    return Err(Error::new(ErrorKind::InvalidData, "portapapeles demasiado grande"));
+                }
+                let mut buf = vec![0u8; len];
+                r.read_exact(&mut buf)?;
+                on_clipboard(String::from_utf8_lossy(&buf).into_owned());
+            }
+            DEVICE_MSG_ACK_CLIPBOARD => {
+                let mut seq = [0u8; 8];
+                r.read_exact(&mut seq)?;
+            }
+            DEVICE_MSG_UHID_OUTPUT => {
+                let mut head = [0u8; 4];
+                r.read_exact(&mut head)?;
+                let size = u16::from_be_bytes([head[2], head[3]]) as usize;
+                let mut buf = vec![0u8; size];
+                r.read_exact(&mut buf)?;
+            }
+            other => return Err(Error::new(ErrorKind::InvalidData, format!("mensaje desconocido {other}"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod device_msg_tests {
+    use super::read_device_messages;
+
+    #[test]
+    fn reads_clipboard_and_skips_acks() {
+        let mut data = vec![1u8, 0, 0, 0, 0, 0, 0, 0, 7];
+        let text = "hola ñandú 🦊";
+        data.push(0);
+        data.extend((text.len() as u32).to_be_bytes());
+        data.extend(text.as_bytes());
+        let mut got = Vec::new();
+        read_device_messages(&mut data.as_slice(), |t| got.push(t)).unwrap();
+        assert_eq!(got, vec![text.to_string()]);
+    }
+
+    #[test]
+    fn stops_on_unknown_message() {
+        let data = [9u8, 1, 2];
+        assert!(read_device_messages(&mut data.as_slice(), |_| {}).is_err());
+    }
+}

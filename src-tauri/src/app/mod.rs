@@ -21,6 +21,8 @@ pub type FrameSink = Arc<dyn Fn(&str, Frame) + Send + Sync>;
 
 /// Callback de fin de sesión (desconexión no solicitada) -> evento Tauri.
 pub type EndSink = Arc<dyn Fn(&str) + Send + Sync>;
+/// Texto que se copió en el teléfono (serial, texto).
+pub type ClipSink = Arc<dyn Fn(&str, String) + Send + Sync>;
 
 /// Hash FNV-1a del serial, enmascarado a 31 bits (scid válido para scrcpy, != -1).
 fn scid_from(serial: &str) -> u32 {
@@ -80,10 +82,11 @@ pub struct SessionManager {
     starting: Mutex<HashSet<String>>,
     sink: FrameSink,
     end_sink: EndSink,
+    clip_sink: ClipSink,
 }
 
 impl SessionManager {
-    pub fn new(adb: AdbClient, jar_path: PathBuf, sink: FrameSink, end_sink: EndSink) -> Self {
+    pub fn new(adb: AdbClient, jar_path: PathBuf, sink: FrameSink, end_sink: EndSink, clip_sink: ClipSink) -> Self {
         Self {
             adb,
             jar_path,
@@ -92,6 +95,7 @@ impl SessionManager {
             starting: Mutex::new(HashSet::new()),
             sink,
             end_sink,
+            clip_sink,
         }
     }
 
@@ -171,10 +175,14 @@ impl SessionManager {
         };
 
         let running = Arc::new(AtomicBool::new(true));
-        // El server manda por el socket de control los cambios del portapapeles del teléfono;
-        // leerlos y descartarlos para que su buffer nunca se llene.
+        // El server manda por el socket de control los cambios del portapapeles del teléfono:
+        // se pasan a la PC. Hay que leer siempre, para que su buffer nunca se llene.
         if let Some(mut rx) = conn.control.as_ref().and_then(|s| s.try_clone().ok()) {
+            let clip = self.clip_sink.clone();
+            let serial = serial.to_string();
             std::thread::spawn(move || {
+                let _ = crate::domain::read_device_messages(&mut rx, |text| clip(&serial, text));
+                // Si llegó algo que no se entiende, se sigue vaciando el socket igual.
                 let _ = std::io::copy(&mut rx, &mut std::io::sink());
             });
         }

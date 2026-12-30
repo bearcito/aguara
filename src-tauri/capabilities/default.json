@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permisos de la ventana principal: eventos del core (video-frame, session-ended) y APIs básicas.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

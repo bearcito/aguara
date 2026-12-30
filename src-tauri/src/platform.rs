@@ -192,6 +192,52 @@ pub fn read_clipboard() -> Result<String, String> {
     }
 }
 
+/// Pone texto en el portapapeles de la computadora.
+pub fn write_clipboard(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let run = |mut cmd: Command| -> Result<(), String> {
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        crate::transport::hide_window(&mut cmd);
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        child.stdin.take().ok_or("sin stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+    if cfg!(windows) {
+        // El texto entra por stdin en UTF-8: así no se rompen acentos, emojis ni comillas.
+        let mut cmd = Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::InputEncoding=[Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd(); Set-Clipboard -Value $t",
+        ]);
+        run(cmd)
+    } else if cfg!(target_os = "macos") {
+        let mut cmd = Command::new("/usr/bin/pbcopy");
+        cmd.env("LC_CTYPE", "UTF-8");
+        run(cmd)
+    } else {
+        let candidates: [(&str, &[&str]); 3] =
+            [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])];
+        let mut last = "no hay una herramienta de portapapeles (wl-copy, xclip o xsel)".to_string();
+        for (program, args) in candidates {
+            let mut cmd = Command::new(program);
+            cmd.args(args);
+            match run(cmd) {
+                Ok(()) => return Ok(()),
+                Err(e) if !e.is_empty() => last = e,
+                Err(_) => {}
+            }
+        }
+        Err(last)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::user_path;

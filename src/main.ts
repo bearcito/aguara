@@ -52,6 +52,8 @@ interface Settings {
   autoStart: boolean;
   /** Poner Gboard como teclado cada vez que se conecta un teléfono. */
   forceGboard: boolean;
+  /** Lo que se copia en un teléfono pasa al portapapeles de la PC. */
+  phoneClipboard: boolean;
   lang: string;
   /** Cómo se nombra a los teléfonos sin nombre propio. */
   naming: "number" | "model";
@@ -64,6 +66,7 @@ const DEFAULTS: Settings = {
   tileWidth: 220,
   autoStart: true,
   forceGboard: true,
+  phoneClipboard: true,
   lang: "es",
   naming: "number",
 };
@@ -1620,6 +1623,22 @@ listen<VideoFrame>("video-frame", (ev) => {
   else void drawFrame(tile, ev.payload);
 });
 
+// Lo que se copia en un teléfono pasa directo al portapapeles de la PC (y de ahí, con Ctrl+V,
+// a cualquier otro teléfono).
+let lastPhoneClip = "";
+listen<{ serial: string; text: string }>("phone-clipboard", (ev) => {
+  const { serial, text } = ev.payload;
+  if (!settings.phoneClipboard || !text || text === lastPhoneClip) return;
+  lastPhoneClip = text;
+  void invoke("write_pc_clipboard", { text })
+    .then(() => {
+      const tile = tiles.get(serial);
+      const preview = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+      toast(t("clip.copied", { phone: tile ? displayName(tile) : serial, text: preview.replace(/\s+/g, " ") }), "ok", 2500);
+    })
+    .catch((e) => toast(t("clip.failed", { e: String(e) }), "err"));
+});
+
 // Caída de stream no solicitada: marcar y dejar que el sondeo lo reintente.
 listen<string>("session-ended", (ev) => {
   const tile = tiles.get(ev.payload);
@@ -1850,6 +1869,9 @@ type Op =
   | { k: "sleep"; ms: number }
   | { k: "tapimage"; path: string; thr: number }
   | { k: "waitimage"; path: string; timeout: number; thr: number }
+  | { k: "photo"; path: string }
+  | { k: "photonext"; path: string; n: number }
+  | { k: "exportphotos"; n: number }
   | { k: "loop"; n: number; body: Op[] };
 
 interface MatchResult { x: number; y: number; score: number; }
@@ -1914,6 +1936,25 @@ function parseScript(src: string): Op[] {
             timeout: rest[1] ? num(rest[1], "ms") : 10000,
             thr: rest[2] ? num(rest[2], "umbral") : 0.8,
           });
+          break;
+        case "photo":
+        case "foto": {
+          const path = line.replace(/^\S+\s+/, "").trim();
+          if (!rest[0]) throw new Error(`línea ${i}: falta la foto o carpeta`);
+          ops.push({ k: "photo", path });
+          break;
+        }
+        case "photonext":
+        case "fotonueva": {
+          // photonext <carpeta> [N]: cada teléfono recibe N fotos distintas que todavía no usó nadie.
+          const m = line.match(/^\S+\s+(.+?)(?:\s+(\d+))?$/);
+          if (!m) throw new Error(`línea ${i}: falta la carpeta`);
+          ops.push({ k: "photonext", path: m[1].trim(), n: m[2] ? Number(m[2]) : 1 });
+          break;
+        }
+        case "exportphotos":
+        case "exportarfotos":
+          ops.push({ k: "exportphotos", n: rest[0] ? num(rest[0], "N") : 30 });
           break;
         default:
           throw new Error(`línea ${i}: comando desconocido «${cmd}»`);
@@ -1983,6 +2024,20 @@ async function runOps(serial: string, ops: Op[]) {
         if (!found && !scriptCancel) throw new Error(`waitimage: no apareció ${op.path}`);
         break;
       }
+      case "photo": {
+        const files = await invoke<string[]>("list_photos", { paths: [op.path] });
+        if (!files.length) throw new Error(t("photos.none", { path: op.path }));
+        await invoke("import_photos", { serial, files });
+        break;
+      }
+      case "photonext": {
+        const files = await nextUnusedPhotos(op.path, op.n);
+        await invoke("import_photos", { serial, files });
+        break;
+      }
+      case "exportphotos":
+        await invoke("export_photos", { serial, sub: photoSub(serial), limit: op.n });
+        break;
       case "loop":
         for (let n = 0; n < op.n; n++) {
           if (scriptCancel) return;
@@ -2200,6 +2255,13 @@ function initSettingsUI() {
   auto.checked = settings.autoStart;
   auto.addEventListener("change", () => {
     settings.autoStart = auto.checked;
+    saveSettings();
+  });
+
+  const pc = $<HTMLInputElement>("set-phone-clip");
+  pc.checked = settings.phoneClipboard;
+  pc.addEventListener("change", () => {
+    settings.phoneClipboard = pc.checked;
     saveSettings();
   });
 
@@ -2624,6 +2686,176 @@ $("dist-push").addEventListener("click", () => {
   const remote = `/sdcard/Download/${name}`;
   void forSelected((serial) => invoke("push_file", { serial, local, remote }), "send.lblPush");
 });
+// ---------- Fotos (para crear perfiles) ----------
+let photoFiles: string[] = [];
+function setPhotoFiles(files: string[]) {
+  photoFiles = files;
+  $("photo-count").textContent = files.length ? t("photos.count", { n: files.length }) : "";
+  $<HTMLInputElement>("photo-path").value = "";
+}
+async function pickPhotos(folder: boolean) {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open(
+    folder
+      ? { directory: true, multiple: false, title: t("photos.pickFolder") }
+      : { multiple: true, title: t("photos.pick"), filters: [{ name: t("photos.kind"), extensions: ["jpg", "jpeg", "png", "webp", "heic", "gif"] }] },
+  );
+  if (!r) return;
+  const paths = Array.isArray(r) ? r : [r];
+  try {
+    setPhotoFiles(await invoke<string[]>("list_photos", { paths }));
+  } catch (e) {
+    feedback("dist-status", String(e), "err");
+  }
+}
+$("photo-pick").addEventListener("click", () => void pickPhotos(false));
+$("photo-pick-dir").addEventListener("click", () => void pickPhotos(true));
+
+/** Reparte: "all" = todas a cada teléfono; "split" = cada teléfono recibe fotos distintas. */
+function splitPhotos(files: string[], serials: string[], mode: string): Map<string, string[]> {
+  const out = new Map<string, string[]>(serials.map((s) => [s, []]));
+  if (mode === "all") for (const s of serials) out.set(s, files.slice());
+  else files.forEach((f, i) => out.get(serials[i % serials.length])!.push(f));
+  return out;
+}
+
+async function importPhotosTo(serials: string[], files: string[], mode: string) {
+  if (!files.length) {
+    feedback("dist-status", t("photos.pickFirst"), "err");
+    return;
+  }
+  if (!serials.length) {
+    feedback("dist-status", t("send.noSel"), "err");
+    return;
+  }
+  const plan = splitPhotos(files, serials, mode);
+  feedback("dist-status", t("photos.importing"), "");
+  let ok = 0;
+  let total = 0;
+  let lastErr = "";
+  await Promise.all(
+    [...plan].map(async ([serial, list]) => {
+      if (!list.length) return;
+      try {
+        const n = await invoke<number>("import_photos", { serial, files: list });
+        total += n;
+        ok++;
+      } catch (e) {
+        lastErr = String(e);
+      }
+    }),
+  );
+  const phones = [...plan.values()].filter((l) => l.length).length;
+  const msg = t("photos.imported", { n: total, ok, phones });
+  feedback("dist-status", lastErr ? `${msg} — ${lastErr}` : msg, lastErr ? "err" : "ok");
+  toast(msg, lastErr ? "err" : "ok", 4000);
+}
+
+$("photo-import").addEventListener("click", async () => {
+  const typed = $<HTMLInputElement>("photo-path").value.trim();
+  if (typed) {
+    try {
+      setPhotoFiles(await invoke<string[]>("list_photos", { paths: [typed] }));
+    } catch (e) {
+      feedback("dist-status", String(e), "err");
+      return;
+    }
+  }
+  await importPhotosTo(selectedSerials(), photoFiles, $<HTMLSelectElement>("photo-mode").value);
+});
+
+/** Subcarpeta de exportación: "<día>/<nombre del teléfono>". */
+function photoSub(serial: string): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const tile = tiles.get(serial);
+  const name = (tile ? displayName(tile) : serial).replace(/[\\/:*?"<>|.]+/g, "_").trim() || serial;
+  return `${day}/${name}`;
+}
+
+$("photo-export").addEventListener("click", async () => {
+  const sel = selectedSerials();
+  if (!sel.length) {
+    feedback("dist-status", t("send.noSel"), "err");
+    return;
+  }
+  const limit = Math.max(1, Math.min(500, Number($<HTMLInputElement>("photo-export-n").value) || 30));
+  feedback("dist-status", t("photos.exporting"), "");
+  let total = 0;
+  let lastErr = "";
+  await Promise.all(
+    sel.map(async (serial) => {
+      try {
+        const r = await invoke<{ count: number; dir: string }>("export_photos", { serial, sub: photoSub(serial), limit });
+        total += r.count;
+      } catch (e) {
+        lastErr = String(e);
+      }
+    }),
+  );
+  const day = photoSub(sel[0]).split("/")[0];
+  const msg = t("photos.exported", { n: total, phones: sel.length });
+  feedback("dist-status", lastErr ? `${msg} — ${lastErr}` : msg, lastErr ? "err" : "ok");
+  toast(msg, lastErr ? "err" : "ok", 7000, {
+    label: t("shot.open"),
+    run: () => invoke("open_photos_dir", { sub: day }).catch((e) => toast(String(e), "err")),
+  });
+});
+
+// Fotos usadas por "photonext", por carpeta: así dos perfiles nunca reciben la misma.
+const USED_KEY = "aguara.photosUsed";
+async function nextUnusedPhotos(folder: string, n: number): Promise<string[]> {
+  const files = await invoke<string[]>("list_photos", { paths: [folder] });
+  let used: Record<string, string[]> = {};
+  try {
+    used = JSON.parse(localStorage.getItem(USED_KEY) ?? "{}");
+  } catch {
+    /* empieza de cero */
+  }
+  // Sin await entre leer y guardar: los teléfonos que corren a la vez no se pisan.
+  const taken = new Set(used[folder] ?? []);
+  const pick = files.filter((f) => !taken.has(f)).slice(0, n);
+  if (!pick.length) throw new Error(t("photos.allUsed", { path: folder }));
+  used[folder] = [...taken, ...pick];
+  localStorage.setItem(USED_KEY, JSON.stringify(used));
+  return pick;
+}
+$("photo-reset-used").addEventListener("click", () => {
+  localStorage.removeItem(USED_KEY);
+  feedback("dist-status", t("photos.resetDone"), "ok");
+});
+
+// Arrastrar fotos desde el Explorador sobre un teléfono: van a ese teléfono (o a todos los
+// elegidos, si se soltaron sobre uno elegido).
+void import("@tauri-apps/api/webview")
+  .then(({ getCurrentWebview }) =>
+    getCurrentWebview().onDragDropEvent(async (ev) => {
+      const p = ev.payload;
+      document.querySelectorAll(".tile.drop-target").forEach((el) => el.classList.remove("drop-target"));
+      if (p.type !== "over" && p.type !== "drop") return;
+      const ratio = window.devicePixelRatio || 1;
+      const hit = document.elementFromPoint(p.position.x / ratio, p.position.y / ratio)?.closest<HTMLElement>(".tile");
+      const serial = hit ? [...tiles.values()].find((x) => x.el === hit)?.serial : undefined;
+      if (!serial) return;
+      if (p.type === "over") {
+        hit!.classList.add("drop-target");
+        return;
+      }
+      const files = await invoke<string[]>("list_photos", { paths: p.paths }).catch(() => [] as string[]);
+      if (!files.length) {
+        toast(t("photos.dropNone"), "err");
+        return;
+      }
+      const tile = tiles.get(serial)!;
+      const targets = tile.sel.checked ? selectedSerials() : [serial];
+      await importPhotosTo(targets, files, targets.length > 1 ? $<HTMLSelectElement>("photo-mode").value : "all");
+    }),
+  )
+  .catch(() => {
+    /* fuera de Tauri (vista previa): sin arrastrar archivos */
+  });
+
 $("dist-screenshot").addEventListener("click", () => {
   void forSelected(
     (serial) => invoke<string>("screenshot", { serial, out: shotPath(serial) }),

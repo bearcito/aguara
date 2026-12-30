@@ -9,5 +9,5 @@ pub mod control;
 pub mod device;
 pub mod ui;
 
-pub use control::{ControlMessage, Position};
+pub use control::{read_device_messages, ControlMessage, Position};
 pub use device::{parse_details, DeviceDetails, DETAILS_SCRIPT};

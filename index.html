@@ -206,6 +206,9 @@ key BACK</textarea>
               <dt>sleep ms</dt><dd data-i18n="ref.sleep">Esperar</dd>
               <dt>loop N … end</dt><dd data-i18n="ref.loop">Repetir un bloque</dd>
               <dt>tapimage ruta.png [umbral]</dt><dd data-i18n="ref.tapimage">Tocar donde aparece una imagen</dd>
+              <dt>photo C:\fotos\a.jpg</dt><dd data-i18n="ref.photo">Pasar una foto (o una carpeta entera) a la galería</dd>
+              <dt>photonext C:\fotos [N]</dt><dd data-i18n="ref.photonext">Pasar N fotos que todavía no usó ningún teléfono (una por perfil)</dd>
+              <dt>exportphotos [N]</dt><dd data-i18n="ref.exportphotos">Traer a la PC las últimas N fotos del teléfono</dd>
               <dt>waitimage ruta.png [ms] [umbral]</dt><dd data-i18n="ref.waitimage">Esperar a que aparezca una imagen</dd>
             </dl>
           </details>
@@ -241,6 +244,28 @@ key BACK</textarea>
               <button id="dist-push" class="btn" data-i18n="send.push">Enviar</button>
             </div>
           </label>
+          <div class="field">
+            <span><span data-i18n="photos.title">Fotos (para crear perfiles)</span> <span class="count-badge" id="photo-count"></span></span>
+            <div class="row">
+              <button id="photo-pick" class="btn" type="button" data-i18n="photos.pickBtn">Elegir fotos…</button>
+              <button id="photo-pick-dir" class="btn" type="button" data-i18n="photos.pickDirBtn">Elegir carpeta…</button>
+            </div>
+            <input type="text" id="photo-path" data-i18n-placeholder="photos.pathPh" placeholder="…o pegá la ruta de una foto o carpeta" />
+            <div class="row">
+              <select id="photo-mode">
+                <option value="split" data-i18n="photos.split">Repartir: fotos distintas a cada teléfono</option>
+                <option value="all" data-i18n="photos.all">Todas a cada teléfono</option>
+              </select>
+              <button id="photo-import" class="btn primary" type="button" data-i18n="photos.importBtn">Importar</button>
+            </div>
+            <p class="hint" data-i18n="photos.help">Van a la galería, álbum «Aguara», y salen primeras. También podés arrastrar fotos desde el Explorador sobre un teléfono.</p>
+            <div class="row">
+              <span data-i18n="photos.exportLbl">Exportar las últimas</span>
+              <input type="number" id="photo-export-n" min="1" max="500" value="30" style="width:70px" />
+              <button id="photo-export" class="btn" type="button" data-i18n="photos.exportBtn">Exportar a la PC</button>
+            </div>
+            <button id="photo-reset-used" class="btn ghost small-btn" type="button" data-i18n="photos.resetUsed">Olvidar fotos ya usadas (photonext)</button>
+          </div>
           <div class="field">
             <span data-i18n="send.shot">Capturas de pantalla</span>
             <button id="dist-screenshot" class="btn" data-i18n="send.shotBtn">Capturar seleccionados</button>
@@ -364,6 +389,10 @@ key BACK</textarea>
           <label class="field">
             <span><span data-i18n="settings.quality">Calidad de imagen</span> <output id="out-quality"></output></span>
             <input type="range" id="set-quality" min="1" max="10" step="1" />
+          </label>
+          <label class="check">
+            <input type="checkbox" id="set-phone-clip" />
+            <span data-i18n="settings.phoneClip">Lo que copio en un teléfono pasa al portapapeles de la PC</span>
           </label>
           <label class="check">
             <input type="checkbox" id="set-autostart" />

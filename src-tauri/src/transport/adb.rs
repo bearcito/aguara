@@ -106,6 +106,11 @@ impl AdbClient {
         self.run_serial(serial, &["push", local, remote]).map(|_| ())
     }
 
+    /// `adb -s <serial> pull <remote> <local>`.
+    pub fn pull(&self, serial: &str, remote: &str, local: &str) -> Result<()> {
+        self.run_serial(serial, &["pull", remote, local]).map(|_| ())
+    }
+
     /// `adb -s <serial> reverse localabstract:<name> tcp:<port>`.
     pub fn reverse(&self, serial: &str, name: &str, port: u16) -> Result<()> {
         let local = format!("localabstract:{name}");

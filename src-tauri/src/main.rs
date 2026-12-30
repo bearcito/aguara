@@ -11,7 +11,7 @@ mod transport;
 use commands::{
     build_state, device_details, find_template, inject_key, inject_scroll, inject_text, inject_touch, install_apk,
     launch_app, list_active, list_audio, list_devices, open_account_settings, paste_text, push_file,
-    read_pc_clipboard, reboot_device, screenshot, start_audio, start_mirror, stop_audio, stop_mirror,
+    read_pc_clipboard, write_pc_clipboard, list_photos, import_photos, export_photos, open_photos_dir, reboot_device, screenshot, start_audio, start_mirror, stop_audio, stop_mirror,
     switch_account, accept_friend_requests, open_shots_dir, open_url, panic_wipe, foreign_adb, free_adb, adb_health, reset_adb, set_gboard, stop_tasks,
     unlock_screen,
 };
@@ -22,6 +22,7 @@ fn main() {
         // Una sola Aguará abierta: dos a la vez se pelean por los mismos teléfonos (mismo
         // socket de video, adb compartido) y unos se desconectan o directamente no aparecen.
         // Si se abre otra vez, se trae al frente la ventana que ya estaba.
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.webview_windows().values().next() {
                 let _ = w.unminimize();
@@ -65,6 +66,11 @@ fn main() {
             reboot_device,
             paste_text,
             read_pc_clipboard,
+            write_pc_clipboard,
+            list_photos,
+            import_photos,
+            export_photos,
+            open_photos_dir,
             start_audio,
             stop_audio,
             list_audio,

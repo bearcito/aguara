@@ -503,6 +503,143 @@ pub fn open_shots_dir(day: Option<String>) -> Result<(), String> {
 }
 
 /// Texto del portapapeles de la computadora (para "Pegar" desde el menú, sin Ctrl+V / ⌘V).
+// ---------- Fotos: importar a la galería y exportar a la PC ----------
+const PHOTO_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "heic", "gif"];
+/// Álbum de la galería donde van las fotos importadas.
+const PHOTO_DIR: &str = "/sdcard/Pictures/Aguara";
+
+fn is_photo(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| PHOTO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Nombre seguro para el teléfono: sin espacios ni caracteres que el shell interprete.
+fn safe_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect()
+}
+
+/// Archivos y carpetas → lista de fotos (las carpetas, sin subcarpetas), ordenada por nombre.
+#[tauri::command]
+pub async fn list_photos(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let mut out = Vec::new();
+        for raw in paths {
+            let path = std::path::PathBuf::from(crate::platform::user_path(&raw));
+            if path.is_dir() {
+                let mut files: Vec<_> = std::fs::read_dir(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.is_file() && is_photo(p))
+                    .collect();
+                files.sort();
+                out.extend(files.into_iter().map(|p| p.display().to_string()));
+            } else if path.is_file() && is_photo(&path) {
+                out.push(path.display().to_string());
+            } else if !path.exists() {
+                return Err(format!("no existe: {}", path.display()));
+            }
+        }
+        out.dedup();
+        Ok(out)
+    })
+    .await?
+}
+
+/// Copia fotos a la galería del teléfono (álbum "Aguara") y las deja primeras. Devuelve cuántas.
+#[tauri::command]
+pub async fn import_photos(serial: String, files: Vec<String>, state: State<'_, AppState>) -> Result<usize, String> {
+    let manager = state.manager.clone();
+    blocking(move || {
+        let adb = manager.adb();
+        adb.shell(&serial, &format!("mkdir -p {PHOTO_DIR}")).map_err(|e| e.to_string())?;
+        let mut remotes = Vec::new();
+        for f in &files {
+            let local = std::path::PathBuf::from(crate::platform::user_path(f));
+            let name = local.file_name().and_then(|n| n.to_str()).map(safe_name).ok_or("archivo sin nombre")?;
+            let remote = format!("{PHOTO_DIR}/{name}");
+            adb.push(&serial, &local.display().to_string(), &remote).map_err(|e| e.to_string())?;
+            remotes.push(remote);
+        }
+        if !remotes.is_empty() {
+            // Fecha de ahora (para que salgan primeras en la galería) y aviso a la galería.
+            let list = remotes.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(" ");
+            let script = format!(
+                "for f in {list}; do touch \"$f\"; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d \"file://$f\" >/dev/null 2>&1; done"
+            );
+            adb.shell(&serial, &script).map_err(|e| e.to_string())?;
+        }
+        Ok(remotes.len())
+    })
+    .await?
+}
+
+#[derive(serde::Serialize)]
+pub struct PhotoExport {
+    count: usize,
+    dir: String,
+}
+
+/// Trae a la PC las últimas `limit` fotos del teléfono (cámara, capturas, descargas…) a
+/// `Imágenes/Aguará/Fotos/<sub>`. `sub` lo arma la UI ("2026-12-28/Teléfono 1").
+#[tauri::command]
+pub async fn export_photos(serial: String, sub: String, limit: u32, state: State<'_, AppState>) -> Result<PhotoExport, String> {
+    let manager = state.manager.clone();
+    blocking(move || {
+        let sub_path = std::path::PathBuf::from(&sub);
+        if sub_path.is_absolute()
+            || sub_path.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err("carpeta inválida".into());
+        }
+        let dir = shots_dir().join("Fotos").join(sub_path);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let names = PHOTO_EXTS.iter().map(|e| format!("-iname '*.{e}'")).collect::<Vec<_>>().join(" -o ");
+        let script = format!(
+            "for d in /sdcard/DCIM /sdcard/Pictures /sdcard/Download; do [ -d \"$d\" ] && find \"$d\" -type f \\( {names} \\) \
+             -not -path '*/.*' -not -path '{PHOTO_DIR}/*' -exec stat -c '%Y %n' {{}} +; done 2>/dev/null | sort -rn | head -n {limit}"
+        );
+        let out = manager.adb().shell(&serial, &script).map_err(|e| e.to_string())?;
+        let mut count = 0;
+        for line in out.lines() {
+            let Some((_, path)) = line.trim().split_once(' ') else { continue };
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let local = dir.join(name);
+            if local.exists() {
+                count += 1;
+                continue;
+            }
+            if manager.adb().pull(&serial, path, &local.display().to_string()).is_ok() {
+                count += 1;
+            }
+        }
+        Ok(PhotoExport { count, dir: dir.display().to_string() })
+    })
+    .await?
+}
+
+/// Abre la carpeta de fotos exportadas (o una subcarpeta suya).
+#[tauri::command]
+pub fn open_photos_dir(sub: Option<String>) -> Result<(), String> {
+    let mut dir = shots_dir().join("Fotos");
+    if let Some(s) = sub {
+        let p = std::path::PathBuf::from(s);
+        if p.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            dir = dir.join(p);
+        }
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::platform::open_folder(&dir).map_err(|e| e.to_string())
+}
+
+/// Pone en el portapapeles de la PC lo que se copió en un teléfono.
+#[tauri::command]
+pub async fn write_pc_clipboard(text: String) -> Result<(), String> {
+    blocking(move || crate::platform::write_clipboard(&text)).await?
+}
+
 #[tauri::command]
 pub async fn read_pc_clipboard() -> Result<String, String> {
     blocking(crate::platform::read_clipboard).await?
@@ -1034,6 +1171,12 @@ pub async fn reboot_device(serial: String, state: State<'_, AppState>) -> Result
         .map_err(|e| e.to_string())
 }
 
+#[derive(Clone, serde::Serialize)]
+struct PhoneClipboardPayload {
+    serial: String,
+    text: String,
+}
+
 /// Construye el SessionManager y conecta el sink de frames a un evento Tauri.
 pub fn build_state(app: &tauri::AppHandle) -> AppState {
     use crate::app::SessionManager;
@@ -1058,13 +1201,18 @@ pub fn build_state(app: &tauri::AppHandle) -> AppState {
         let _ = end_handle.emit("session-ended", serial.to_string());
     });
 
+    let clip_handle = app.clone();
+    let clip_sink: crate::app::ClipSink = std::sync::Arc::new(move |serial: &str, text: String| {
+        let _ = clip_handle.emit("phone-clipboard", PhoneClipboardPayload { serial: serial.to_string(), text });
+    });
+
     // Jar del server junto al ejecutable (vendor/ copiado en el bundle) o en src-tauri/vendor.
     let jar_path = app
         .path()
         .resolve("vendor/scrcpy-server.jar", tauri::path::BaseDirectory::Resource)
         .unwrap_or_else(|_| std::path::PathBuf::from("vendor/scrcpy-server.jar"));
 
-    let manager = SessionManager::new(AdbClient::from_path(), jar_path, sink, end_sink);
+    let manager = SessionManager::new(AdbClient::from_path(), jar_path, sink, end_sink, clip_sink);
     AppState { manager: std::sync::Arc::new(manager) }
 }
 
